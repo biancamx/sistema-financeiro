@@ -27,6 +27,28 @@ export const expenseToForm = (e) => ({
 
 const fmtNum = (n) => String(Math.round(n * 100) / 100).replace('.', ',');
 
+function cardInvoicePreview(date, card) {
+  if (!date || !card) return null;
+  const [year, month, day] = date.split('-').map(Number);
+  if (![year, month, day].every(Number.isInteger)) return null;
+
+  const closingDay = card.closingDay || 3;
+  const dueDay = card.dueDay || 10;
+  const nextStatement = day > closingDay || (day === closingDay && (card.closingDayEqual || 'next') === 'next');
+  const statementDate = new Date(Date.UTC(year, month - 1 + (nextStatement ? 1 : 0), 1));
+  const dueDate = new Date(Date.UTC(
+    statementDate.getUTCFullYear(),
+    statementDate.getUTCMonth() + (dueDay <= closingDay ? 1 : 0),
+    1,
+  ));
+  const dueDateDay = Math.min(dueDay, new Date(Date.UTC(dueDate.getUTCFullYear(), dueDate.getUTCMonth() + 1, 0)).getUTCDate());
+
+  return {
+    statement: new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(statementDate),
+    dueDate: `${String(dueDateDay).padStart(2, '0')}/${String(dueDate.getUTCMonth() + 1).padStart(2, '0')}/${dueDate.getUTCFullYear()}`,
+  };
+}
+
 /** Valores iguais para cada pessoa (porcentagem ou R$), com os centavos que sobram nas primeiras pessoas. */
 function equalValues(mode, ids, total) {
   const unit = mode === 'percent' ? 10000 : Math.round((Number.isFinite(total) ? total : 0) * 100);
@@ -66,6 +88,8 @@ export default function ExpenseForm({ value, onClose, onSubmit, vehicles, people
   };
 
   const vehicle = vehicles.find((v) => v.id === f.vehicleId);
+  const selectedCard = cards.find((card) => card.id === f.cardId);
+  const cardPreview = f.paymentMethod === 'card' ? cardInvoicePreview(f.date, selectedCard) : null;
   const km = f.km === '' ? null : Number(f.km);
   const kmLow = vehicle?.currentKm != null && km != null && km < vehicle.currentKm;
 
@@ -190,7 +214,11 @@ export default function ExpenseForm({ value, onClose, onSubmit, vehicles, people
           </>
         )}
       </div>
-      {f.paymentMethod === 'card' && <p className="field-hint">A compra e as parcelas serão criadas automaticamente em Lançamentos e na Planilha mensal. A data deste gasto e o fechamento do cartão definem a primeira fatura. Em despesas compartilhadas, o valor de cada parcela seguirá o rateio escolhido acima.</p>}
+      {f.paymentMethod === 'card' && <p className="field-hint">
+        A compra e as parcelas serão criadas automaticamente em Lançamentos e na Planilha mensal.
+        {cardPreview && <> A despesa fica registrada em {f.date.split('-').reverse().join('/')}, mas a primeira parcela entra na fatura de {cardPreview.statement}, com vencimento em {cardPreview.dueDate}.</>}
+        {' '}Em despesas compartilhadas, o valor de cada parcela seguirá o rateio escolhido acima.
+      </p>}
       {f.paymentMethod === 'cash' && <p className="field-hint">Gastos em dinheiro aparecem em Veículos na planilha de cada participante, uma vez ou conforme a repetição escolhida, começando no mês da data informada. Não repita o mesmo valor manualmente na planilha. Gastos no cartão continuam em Cartões.</p>}
 
       <details className="form-more-options" open={Boolean(f.id || f.description || f.km || f.liters || f.shared)}>

@@ -653,3 +653,25 @@ test('gasto de veículo em 2x ocupa R$ 200 e pagar a primeira parcela libera R$ 
   assert.equal((await c('PATCH', `/purchases/installments/${currentInstallments.json.data[0].id}`, { paid: true })).status, 200);
   assert.equal((await c('GET', `/cards?month=${month}&year=${year}`)).json.data.find((item) => item.id === card.id).used, 100);
 });
+
+test('gasto de veículo após o fechamento entra na fatura seguinte', async () => {
+  const { c, ids } = await setup('vehicle-card-after-close@teste.com');
+  const vehicle = (await c('POST', '/vehicles', car)).json.data;
+  const card = (await c('POST', '/cards', {
+    name: 'Cartão fechamento dia 29', limit: 2000, ownerId: ids['Pessoa 01'], closingDay: 29, dueDay: 5,
+  })).json.data;
+  const expense = await c('POST', '/vehicles/expenses', {
+    vehicleId: vehicle.id, date: '2026-11-30', category: 'corrective', description: 'Manutenção',
+    amount: 150, payerId: ids['Pessoa 01'], paymentMethod: 'card', cardId: card.id, installmentCount: 1,
+  });
+  assert.equal(expense.status, 201, expense.text);
+  assert.equal(expense.json.data.startMonth, 12);
+  assert.equal(expense.json.data.startYear, 2026);
+
+  const purchases = await c('GET', '/purchases');
+  assert.deepEqual(purchases.json.data[0].firstDue, { year: 2027, month: 1 });
+  assert.equal((await c('GET', '/purchases/installments?month=12&year=2026')).json.data.length, 0);
+  const januaryInvoice = await c('GET', '/purchases/installments?month=1&year=2027');
+  assert.equal(januaryInvoice.json.data.length, 1);
+  assert.equal(januaryInvoice.json.data[0].amount, 150);
+});

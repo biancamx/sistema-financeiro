@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Button, Field, Modal, Select } from '../../components/ui/ui.jsx';
-import { money, parseMoney } from '../../lib/format.js';
+import { money, parseMoney, MONTHS } from '../../lib/format.js';
 
 export const emptyPurchase = (period, defaults = {}) => {
   const now = new Date();
@@ -111,6 +111,8 @@ export default function PurchaseForm({ value, onClose, onSubmit, lookups }) {
         cardId: f.cardId, purchaseDate: f.purchaseDate || null,
         total, count: f.isSubscription ? 1 : count, isSubscription: f.isSubscription,
         startMonth: Number(f.startMonth), startYear: Number(f.startYear), repair: editing && Boolean(f.repair),
+        repairStartMonth: editing && f.repair ? Number(f.startMonth) : undefined,
+        repairStartYear: editing && f.repair ? Number(f.startYear) : undefined,
       };
       await onSubmit(f.shared
         ? { ...body, splitMode: f.splitMode, participants: f.participantIds.map((id, i) => ({ personId: id, ...(custom && { value: vals[i] }) })) }
@@ -122,30 +124,67 @@ export default function PurchaseForm({ value, onClose, onSubmit, lookups }) {
     .filter((category) => category.type !== 'income')
     .map((x) => ({ value: x.id, label: x.name }));
   const previewMonths = [];
-  if (valid && !f.isSubscription && f.purchaseDate) {
-    const date = new Date(`${f.purchaseDate}T00:00:00Z`);
-    const card = lookups.cards.find((item) => String(item.id) === f.cardId);
-    if (!Number.isNaN(date.getTime()) && card) {
-      const closingDay = Number(card.closingDay || 3);
-      const closingEqual = card.closingDayEqual || 'next';
-      let absolute = date.getUTCFullYear() * 12 + date.getUTCMonth()
-        + (date.getUTCDate() > closingDay || (date.getUTCDate() === closingDay && closingEqual === 'next') ? 1 : 0);
-      for (let index = 0; index < Math.min(count, 24); index++, absolute++) {
+  if (valid && !f.isSubscription) {
+    let absolute;
+    if (editing && f.repair) {
+      absolute = Number(f.startYear) * 12 + Number(f.startMonth) - 1;
+    } else if (f.purchaseDate) {
+      const date = new Date(`${f.purchaseDate}T00:00:00Z`);
+      const card = lookups.cards.find((item) => String(item.id) === f.cardId);
+      if (!Number.isNaN(date.getTime()) && card) {
+        const closingDay = Number(card.closingDay || 3);
+        const closingEqual = card.closingDayEqual || 'next';
+        absolute = date.getUTCFullYear() * 12 + date.getUTCMonth()
+          + (date.getUTCDate() > closingDay || (date.getUTCDate() === closingDay && closingEqual === 'next') ? 1 : 0);
+      }
+    }
+    if (Number.isInteger(absolute)) {
+      for (let index = 0; index < Math.min(count, 120); index++, absolute++) {
         previewMonths.push(`${String(Math.floor(absolute / 12))}-${String((absolute % 12) + 1).padStart(2, '0')}`);
       }
     }
   }
 
   const repairToggle = editing ? (
-    <label className="share-toggle subscription-toggle">
-      <input
-        type="checkbox"
-        checked={Boolean(f.repair)}
-        onChange={(event) => setF((current) => ({ ...current, repair: event.target.checked }))
-        }
-      />
-      <span><strong>Corrigir sequência das parcelas</strong> — recalcula os meses sem excluir pagamentos já registrados.</span>
-    </label>
+    <>
+      <label className="share-toggle subscription-toggle">
+        <input
+          type="checkbox"
+          checked={Boolean(f.repair)}
+          onChange={(event) => setF((current) => ({ ...current, repair: event.target.checked }))
+          }
+        />
+        <span><strong>Corrigir sequência das parcelas</strong> — recalcula os meses sem excluir pagamentos já registrados.</span>
+      </label>
+      {f.repair && (
+        <div className="form-grid">
+          <Field label="Primeira parcela — mês">
+            {(id) => (
+              <Select
+                id={id}
+                value={String(f.startMonth)}
+                onChange={(value) => setF((current) => ({ ...current, startMonth: Number(value) }))
+                }
+                options={MONTHS.map((name, index) => ({ value: String(index + 1), label: name }))}
+              />
+            )}
+          </Field>
+          <Field label="Primeira parcela — ano">
+            {(id) => (
+              <input
+                id={id}
+                className="input"
+                type="number"
+                min="2000"
+                max="2100"
+                value={f.startYear}
+                onChange={set('startYear')}
+              />
+            )}
+          </Field>
+        </div>
+      )}
+    </>
   ) : null;
 
   return (
@@ -253,7 +292,7 @@ export default function PurchaseForm({ value, onClose, onSubmit, lookups }) {
       {editing && f.shared && <p className="field-hint">Ao salvar, a divisão é recalculada para todos os participantes (parcelas já marcadas como pagas são mantidas, por pessoa e número).</p>}
       {f.id && <p className="field-hint">Ao mudar valor, data, parcelas ou cartão, as faturas são recalculadas (valores pagos são preservados pelo número da parcela).</p>}
       {repairToggle}
-      {valid && !f.isSubscription && f.purchaseDate && (
+      {valid && !f.isSubscription && previewMonths.length > 0 && (
         <div className="preview-months">
           <strong>Prévia das parcelas:</strong>
           <ol>

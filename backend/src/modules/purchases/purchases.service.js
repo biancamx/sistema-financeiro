@@ -33,7 +33,17 @@ export function createPurchasesService() {
     if (!card) throw badRequest('Cartão inválido');
     return card;
   };
-  const scheduleFor = async (userId, data) => generateCardInstallments({ ...data, card: await cardFor(userId, data.cardId) });
+  const scheduleFor = async (userId, data) => {
+    if (data.repair === true && Number.isInteger(Number(data.startMonth)) && Number.isInteger(Number(data.startYear))) {
+      return generateInstallments({
+        total: data.total,
+        count: data.isSubscription ? 1 : data.count,
+        startMonth: Number(data.startMonth),
+        startYear: Number(data.startYear),
+      });
+    }
+    return generateCardInstallments({ ...data, card: await cardFor(userId, data.cardId) });
+  };
   const assertOwned = async (Model, id, userId, label) => {
     if (!await Model.exists({ _id: id, userId })) throw badRequest(`${label} inválido(a)`);
   };

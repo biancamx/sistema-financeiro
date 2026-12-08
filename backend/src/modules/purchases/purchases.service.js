@@ -326,7 +326,15 @@ export function createPurchasesService() {
       const oldInstallments = await installmentsFor(id);
       const first = oldInstallments.sort((a, b) => a.number - b.number)[0];
       const period = getFirstStatementPeriod(data.purchaseDate, card, { startYear: data.startYear, startMonth: data.startMonth });
-      const scheduleChanged = current.totalAmount !== data.total || current.totalInstallments !== data.count
+      const schedule = await scheduleFor(userId, data);
+      const scheduleMatches = oldInstallments.length === schedule.length
+        && schedule.every((item, index) => {
+          const existing = oldInstallments[index];
+          return existing && existing.number === item.number
+            && existing.year === item.year && existing.month === item.month;
+        });
+      const scheduleChanged = data.repair === true || !scheduleMatches
+        || current.totalAmount !== data.total || current.totalInstallments !== data.count
         || String(current.cardId) !== String(data.cardId) || current.purchaseDate !== (data.purchaseDate ?? null)
         || first?.year !== period.year || first?.month !== period.month
         || Boolean(current.isSubscription) !== Boolean(data.isSubscription);

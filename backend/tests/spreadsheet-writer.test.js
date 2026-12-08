@@ -89,9 +89,9 @@ test('spreadsheet analysis preserves monthly categories and workbook values', as
   assert.equal(budgetRow('moradia', 'Energia').months[0].amount, null);
   assert.equal(budgetRow('moradia', 'Energia').months[1].amount, 50);
   assert.equal(report.monthlyBudgets.some((row) => row.label === 'Card example'), false);
-  assert.deepEqual(report.divergences, []);
+  assert.equal(report.divergences.every((item) => String(item.reason).includes('Lacuna corrigida')), true);
   assert.equal(report.purchasesGrouped.length, 2);
-  assert.deepEqual(report.purchasesGrouped[0].installments.map((installment) => installment.amount), [3.335, 3.335]);
+  assert.deepEqual(report.purchasesGrouped[0].installments.map((installment) => installment.amount), [3.335, 3.335, 3.335]);
 
   const account = await createTestAccount({ email: 'spreadsheet-analysis@example.invalid' });
   await executeSpreadsheetImport(String(account.user._id), report);
@@ -107,10 +107,10 @@ test('spreadsheet analysis preserves monthly categories and workbook values', as
   assert.equal(energy.min, 50);
   assert.equal(energy.max, 50);
   const cards = sheet.sections.find((section) => section.key === 'cards');
-  assert.deepEqual(cards.totals.slice(0, 2), [6.67, 3.34]);
+  assert.deepEqual(cards.totals.slice(0, 2), [6.67, 6.67]);
   await executeSpreadsheetImport(String(account.user._id), report);
   assert.equal(await Purchase.countDocuments({ userId: account.user._id }), 2);
-  assert.equal(await Installment.countDocuments({ userId: account.user._id }), 3);
+  assert.equal(await Installment.countDocuments({ userId: account.user._id }), 6);
 });
 
 test('Financeiro Geral imports non-card monthly rows into each person budget', async () => {
@@ -215,4 +215,25 @@ test('spreadsheet import upserts purchases, installments and budgets in MongoDB'
   assert.equal(repeat.installmentsUpserted, 0);
   assert.equal(await Purchase.countDocuments({ userId }), 1);
   assert.equal(await Installment.countDocuments({ userId }), 2);
+});
+
+test('spreadsheet import fills missing consecutive installments', async () => {
+  const workbook = XLSX.utils.book_new();
+  const purchaseRows = [
+    ['Data', 'Descrição', 'Pessoa', 'Valor Total', 'Qtd. Parcelas', 'Valor da Parcela', 'Mês', 'Ano', 'Cartão'],
+    ['Compra com lacuna', '', 'Person 01', 300, 3, 100, 'novembro', 2026, 'Example card'],
+    ['Compra com lacuna', '', 'Person 01', 300, 3, 100, 'janeiro', 2027, 'Example card'],
+  ];
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(purchaseRows), 'Banco De Dados');
+
+  const report = analyzeSpreadsheet(XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }));
+  const purchase = report.purchasesGrouped.find((item) => item.description === 'Compra com lacuna');
+
+  assert.ok(purchase);
+  assert.deepEqual(purchase.installments.map((item) => [item.year, item.month, item.amount]), [
+    [2026, 11, 100],
+    [2026, 12, 100],
+    [2027, 1, 100],
+  ]);
+  assert.equal(report.divergences.every((item) => String(item.reason).includes('Lacuna corrigida')), true);
 });

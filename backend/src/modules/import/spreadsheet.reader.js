@@ -474,7 +474,50 @@ export function analyzeSpreadsheet(fileBuffer) {
       report.summaryCounts.installmentsCount++;
     }
 
-    report.purchasesGrouped = Array.from(purchasesMap.values()).flat();
+    report.purchasesGrouped = Array.from(purchasesMap.values()).flat().map((purchase) => {
+      const explicitInstallments = [...purchase.installments]
+        .sort((a, b) => (a.year * 12 + a.month) - (b.year * 12 + b.month));
+      if (!explicitInstallments.length || purchase.totalInstallments <= 1) return purchase;
+
+      const first = explicitInstallments[0];
+      const explicitByIndex = new Map(explicitInstallments.map((item) => [
+        item.year * 12 + item.month,
+        item,
+      ]));
+      const explicitAmounts = explicitInstallments.map((item) => Number(item.amount) || 0);
+      const fallbackAmount = explicitAmounts.length
+        ? explicitAmounts.reduce((sum, amount) => sum + amount, 0) / explicitAmounts.length
+        : Math.round(purchase.totalAmount * 100 / purchase.totalInstallments) / 100;
+      const normalized = [];
+
+      for (let index = 0; index < purchase.totalInstallments; index++) {
+        const absolute = first.year * 12 + first.month - 1 + index;
+        const year = Math.floor(absolute / 12);
+        const month = (absolute % 12) + 1;
+        const explicit = explicitByIndex.get(absolute);
+        normalized.push({
+          month,
+          year,
+          amount: explicit ? explicit.amount : fallbackAmount,
+        });
+      }
+
+      const originalKeys = explicitInstallments.map((item) => `${item.year}-${String(item.month).padStart(2, '0')}`);
+      const normalizedKeys = normalized.map((item) => `${item.year}-${String(item.month).padStart(2, '0')}`);
+      if (originalKeys.join('|') !== normalizedKeys.join('|')) {
+        const missingKeys = normalizedKeys.filter((key) => !originalKeys.includes(key));
+        if (missingKeys.length > 0) {
+          report.divergences.push({
+            sheet: 'Banco De Dados',
+            location: purchase.description,
+            value: originalKeys.join(' → '),
+            reason: `Lacuna corrigida em sequência mensal: ${normalizedKeys.join(' → ')}.`,
+          });
+        }
+      }
+
+      return { ...purchase, installments: normalized };
+    });
     report.summaryCounts.purchasesCount = report.purchasesGrouped.length;
   }
 

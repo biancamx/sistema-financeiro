@@ -43,6 +43,7 @@ const purchaseBodyBase = z.object({
   startMonth: month,
   startYear: year,
   isSubscription: z.boolean().default(false),
+  repair: z.boolean().optional(),
 });
 const purchaseBody = purchaseBodyBase.superRefine((body, ctx) => {
   if (body.isSubscription && body.count !== 1) {
@@ -55,6 +56,7 @@ const purchaseBody = purchaseBodyBase.superRefine((body, ctx) => {
 const sharedBody = purchaseBodyBase
   .omit({ personId: true, isSubscription: true })
   .extend({
+    repair: z.boolean().optional(),
     splitMode: z.enum(['equal', 'percent', 'amount']).default('equal'),
     participantIds: z.array(id).max(20).optional(),
     participants: z.array(z.object({ personId: id, value: z.coerce.number().positive().max(10_000_000).optional() })).max(20).optional(),

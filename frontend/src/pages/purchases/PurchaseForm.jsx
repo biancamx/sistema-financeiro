@@ -8,7 +8,7 @@ export const emptyPurchase = (period, defaults = {}) => {
   return {
     description: '', categoryId: '', personId: defaults.personId || '', cardId: defaults.cardId || '',
     observation: '', purchaseDate, total: '', count: '1', startMonth: period.month, startYear: period.year,
-    shared: false, isSubscription: false, participantIds: [], splitMode: 'equal', values: {},
+    shared: false, isSubscription: false, participantIds: [], splitMode: 'equal', values: {}, repair: false,
   };
 };
 
@@ -17,7 +17,7 @@ export function toForm(p) {
     id: p.id, description: p.description, categoryId: p.categoryId == null ? '' : String(p.categoryId), personId: p.personId == null ? '' : String(p.personId), cardId: p.cardId == null ? '' : String(p.cardId),
     observation: p.observation || '', purchaseDate: p.purchaseDate || '', total: String(p.total).replace('.', ','), count: String(p.count),
     startMonth: p.first?.month || 1, startYear: p.first?.year || new Date().getFullYear(),
-    shared: false, isSubscription: Boolean(p.isSubscription), participantIds: [], splitMode: 'equal', values: {},
+    shared: false, isSubscription: Boolean(p.isSubscription), participantIds: [], splitMode: 'equal', values: {}, repair: false,
   };
 }
 
@@ -30,7 +30,7 @@ export function toSharedForm(g) {
     shared: true, isSubscription: false, participantIds: g.participants.map((x) => String(x.personId)),
     // divisão desigual volta como "valor em R$" (exato, sem arredondar porcentagem)
     splitMode: g.splitMode === 'equal' ? 'equal' : 'amount',
-    values: Object.fromEntries(g.participants.map((x) => [String(x.personId), String(x.total).replace('.', ',')])),
+    values: Object.fromEntries(g.participants.map((x) => [String(x.personId), String(x.total).replace('.', ',')])), repair: false,
   };
 }
 
@@ -110,7 +110,7 @@ export default function PurchaseForm({ value, onClose, onSubmit, lookups }) {
         description: f.description.trim(), observation: f.observation.trim(), categoryId: f.categoryId || null,
         cardId: f.cardId, purchaseDate: f.purchaseDate || null,
         total, count: f.isSubscription ? 1 : count, isSubscription: f.isSubscription,
-        startMonth: Number(f.startMonth), startYear: Number(f.startYear),
+        startMonth: Number(f.startMonth), startYear: Number(f.startYear), repair: editing && Boolean(f.repair),
       };
       await onSubmit(f.shared
         ? { ...body, splitMode: f.splitMode, participants: f.participantIds.map((id, i) => ({ personId: id, ...(custom && { value: vals[i] }) })) }
@@ -121,6 +121,33 @@ export default function PurchaseForm({ value, onClose, onSubmit, lookups }) {
   const opt = (list) => list
     .filter((category) => category.type !== 'income')
     .map((x) => ({ value: x.id, label: x.name }));
+  const previewMonths = [];
+  if (valid && !f.isSubscription && f.purchaseDate) {
+    const date = new Date(`${f.purchaseDate}T00:00:00Z`);
+    const card = lookups.cards.find((item) => String(item.id) === f.cardId);
+    if (!Number.isNaN(date.getTime()) && card) {
+      const closingDay = Number(card.closingDay || 3);
+      const closingEqual = card.closingDayEqual || 'next';
+      let absolute = date.getUTCFullYear() * 12 + date.getUTCMonth()
+        + (date.getUTCDate() > closingDay || (date.getUTCDate() === closingDay && closingEqual === 'next') ? 1 : 0);
+      for (let index = 0; index < Math.min(count, 24); index++, absolute++) {
+        previewMonths.push(`${String(Math.floor(absolute / 12))}-${String((absolute % 12) + 1).padStart(2, '0')}`);
+      }
+    }
+  }
+
+  const repairToggle = editing ? (
+    <label className="share-toggle subscription-toggle">
+      <input
+        type="checkbox"
+        checked={Boolean(f.repair)}
+        onChange={(event) => setF((current) => ({ ...current, repair: event.target.checked }))
+        }
+      />
+      <span><strong>Corrigir sequência das parcelas</strong> — recalcula os meses sem excluir pagamentos já registrados.</span>
+    </label>
+  ) : null;
+
   return (
     <Modal open title={editing ? (f.shared ? 'Editar compra compartilhada' : 'Editar compra') : 'Nova compra'} wide
       footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button variant="primary" disabled={busy} onClick={submit}>{editing ? 'Salvar alterações' : 'Registrar compra'}</Button></>}>
@@ -225,6 +252,15 @@ export default function PurchaseForm({ value, onClose, onSubmit, lookups }) {
       )}
       {editing && f.shared && <p className="field-hint">Ao salvar, a divisão é recalculada para todos os participantes (parcelas já marcadas como pagas são mantidas, por pessoa e número).</p>}
       {f.id && <p className="field-hint">Ao mudar valor, data, parcelas ou cartão, as faturas são recalculadas (valores pagos são preservados pelo número da parcela).</p>}
+      {repairToggle}
+      {valid && !f.isSubscription && f.purchaseDate && (
+        <div className="preview-months">
+          <strong>Prévia das parcelas:</strong>
+          <ol>
+            {previewMonths.map((m) => <li key={m}>{m}</li>)}
+          </ol>
+        </div>
+      )}
     </Modal>
   );
 }
